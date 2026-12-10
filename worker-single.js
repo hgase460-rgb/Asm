@@ -14,6 +14,7 @@ async function ensureSchema(env) {
   await env.DB.batch([
     env.DB.prepare("CREATE TABLE IF NOT EXISTS apps (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT DEFAULT '', category TEXT DEFAULT '', platform TEXT DEFAULT '', price TEXT DEFAULT '', version TEXT DEFAULT '', releaseDate TEXT DEFAULT '', downloadUrl TEXT DEFAULT '', image TEXT DEFAULT '', downloads INTEGER DEFAULT 0, createdAt TEXT NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS sessions (tokenHash TEXT PRIMARY KEY, expires INTEGER NOT NULL)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS images (key TEXT PRIMARY KEY, contentType TEXT NOT NULL, data BLOB NOT NULL)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_apps_createdAt ON apps(createdAt)")
   ]);
   schemaReady=true;
@@ -96,9 +97,10 @@ export default {
   const url=new URL(request.url), p=url.pathname, method=request.method;
   const uploadPath=/^\/uploads\/([a-f0-9]+\.(?:png|jpg|webp))$/.exec(p);
   if(uploadPath&&method==="GET"){
-    const obj=await env.IMAGES.get(uploadPath[1]);
+    await ensureSchema(env);
+    const obj=await env.DB.prepare("SELECT contentType,data FROM images WHERE key=?").bind(uploadPath[1]).first();
     if(!obj) return new Response("غير موجود",{status:404});
-    return new Response(obj.body,{headers:{"content-type":obj.httpMetadata?.contentType||"application/octet-stream","cache-control":"public, max-age=86400","x-content-type-options":"nosniff"}});
+    return new Response(new Uint8Array(obj.data),{headers:{"content-type":obj.contentType||"application/octet-stream","cache-control":"public, max-age=86400","x-content-type-options":"nosniff"}});
   }
   if(!p.startsWith("/api/")) {
     if(method!=="GET"&&method!=="HEAD") return new Response("method not allowed",{status:405});
@@ -147,7 +149,8 @@ export default {
           for(let i=0;i<binary.length;i++) bytes[i]=binary.charCodeAt(i);
           if(bytes.length>5*1024*1024) return json({error:"الصورة أكبر من 5MB"},400);
           const ext=m[1]==="jpeg"?"jpg":m[1], key=`${randomHex(12)}.${ext}`;
-          await env.IMAGES.put(key,bytes,{httpMetadata:{contentType:`image/${m[1]}`}});
+          if(bytes.length>1500*1024) return json({error:"الصورة كبيرة، اختر صورة أصغر"},400);
+          await env.DB.prepare("INSERT INTO images(key,contentType,data) VALUES(?,?,?)").bind(key,`image/${m[1]}`,[...bytes]).run();
           image="/uploads/"+key;
         }
         const values=[name,clean(b.description,2000),clean(b.category,40),clean(b.platform,40),clean(b.price,30),clean(b.version,20),clean(b.releaseDate,10),downloadUrl];
@@ -159,7 +162,7 @@ export default {
           if(!old) return json({error:"غير موجود"},404);
           await env.DB.prepare("UPDATE apps SET name=?,description=?,category=?,platform=?,price=?,version=?,releaseDate=?,downloadUrl=?,image=CASE WHEN ?='' THEN image ELSE ? END WHERE id=?")
            .bind(...values,image,image,id).run();
-          if(image&&old.image?.startsWith("/uploads/")) await env.IMAGES.delete(old.image.slice(9));
+          if(image&&old.image?.startsWith("/uploads/")) await env.DB.prepare("DELETE FROM images WHERE key=?").bind(old.image.slice(9)).run();
         }
         return json(await env.DB.prepare("SELECT * FROM apps WHERE id=?").bind(id).first(),method==="POST"?201:200);
       }
@@ -168,7 +171,7 @@ export default {
         const old=await env.DB.prepare("SELECT image FROM apps WHERE id=?").bind(m[1]).first();
         if(!old) return json({error:"غير موجود"},404);
         await env.DB.prepare("DELETE FROM apps WHERE id=?").bind(m[1]).run();
-        if(old.image?.startsWith("/uploads/")) await env.IMAGES.delete(old.image.slice(9));
+        if(old.image?.startsWith("/uploads/")) await env.DB.prepare("DELETE FROM images WHERE key=?").bind(old.image.slice(9)).run();
         return json({ok:true});
       }
     }
