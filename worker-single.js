@@ -109,6 +109,14 @@ export default {
   try {
     await ensureSchema(env);
     if(p==="/api/config"&&method==="GET") return json({storeName:env.STORE_NAME||"ASEM STORE App",aiEnabled:!!(env.GEMINI_API_KEY || GEMINI_API_KEY_FALLBACK)});
+    if(p==="/api/ai-test"&&method==="GET"){
+      const k=env.GEMINI_API_KEY||GEMINI_API_KEY_FALLBACK, out={keySource:env.GEMINI_API_KEY?"secret":"code",keyPrefix:String(k).slice(0,3)};
+      try{
+        const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",{method:"POST",headers:{"content-type":"application/json","x-goog-api-key":k},body:JSON.stringify({contents:[{role:"user",parts:[{text:"say hi"}]}]}),signal:AbortSignal.timeout(15000)});
+        out.status=r.status; out.body=(await r.text()).slice(0,400);
+      }catch(e){out.error=String(e)}
+      return json(out);
+    }
     if(p==="/api/apps"&&method==="GET") return json((await apps(env)).map(publicApp));
     const dl=/^\/api\/apps\/([a-f0-9]+)\/download$/.exec(p);
     if(dl&&method==="GET"){
