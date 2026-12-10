@@ -1,0 +1,14 @@
+name = "asemstore"
+main = "worker-single.js"
+compatibility_date = "2026-12-10"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "appstore-db"
+
+[[r2_buckets]]
+binding = "IMAGES"
+bucket_name = "appstore-images"
+
+[vars]
+STORE_NAME = "ASEM STORE App"
