@@ -6,5 +6,11 @@ compatibility_date = "2026-12-10"
 binding = "DB"
 database_name = "appstore-db"
 
+[ai]
+binding = "AI"
+
 [vars]
 STORE_NAME = "ASEM STORE App"
+
+[observability]
+enabled = true
